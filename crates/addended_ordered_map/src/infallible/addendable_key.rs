@@ -18,7 +18,7 @@ impl<K, S, E> AddendableKeyFallible<S, E> for K
 where
     K: AddendableKey<S>,
 {
-    fn add_size(&self, size: &S) -> Result<Self, E> {
+    fn add_size_f(&self, size: &S) -> Result<Self, E> {
         Ok(AddendableKey::add_size(self, size))
     }
 }

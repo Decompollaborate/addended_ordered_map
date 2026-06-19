@@ -10,5 +10,5 @@ pub trait SizedValueFallible<SIZE, E> {
     /// Gets the size associated the value of a pairing.
     ///
     /// The size type may be different to the type of the value itself.
-    fn size(&self) -> Result<SIZE, E>;
+    fn size_f(&self) -> Result<SIZE, E>;
 }

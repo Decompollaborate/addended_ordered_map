@@ -14,6 +14,7 @@ extern crate alloc;
 pub mod fallible;
 mod find_settings;
 pub mod infallible;
+pub mod raw_impl;
 
 pub use find_settings::FindSettings;
 

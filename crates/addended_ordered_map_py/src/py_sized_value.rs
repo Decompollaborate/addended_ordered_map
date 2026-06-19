@@ -52,7 +52,7 @@ impl PySizedValueBaseWrapperArc {
 }
 
 impl SizedValueFallible<PyS, PyErr> for PySizedValueBaseWrapperArc {
-    fn size(&self) -> Result<PyS, PyErr> {
+    fn size_f(&self) -> Result<PyS, PyErr> {
         Python::try_attach(|py| self.0.call_method0(py, "get_size"))
             .ok_or_else(|| PyRuntimeError::new_err("Error when adquiring the GIL"))
             .flatten()

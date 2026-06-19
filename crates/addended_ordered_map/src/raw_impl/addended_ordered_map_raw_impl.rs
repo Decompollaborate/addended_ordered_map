@@ -11,7 +11,7 @@ use core::{
 #[cfg(not(feature = "nightly"))]
 use ::polonius_the_crab::prelude::*;
 
-use super::{AddendableKeyFallible, SizedValueFallible};
+use crate::fallible::AddendableKeyFallible;
 use crate::FindSettings;
 
 /// An ordered mapping with addended lookups per key.
@@ -47,46 +47,46 @@ use crate::FindSettings;
 /// # Examples
 ///
 /// ```
-/// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+/// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
 ///
 /// let settings = FindSettings::new(true);
-/// let mut map = AddendedOrderedMapFallible::new();
+/// let mut map = AddendedOrderedMapImpl::new();
 ///
 /// // Insert a key with size 4.
 /// // In other words, contains the range `[0x1000, 0x1004)` (closed, open).
 /// // For plain types like integers their own value is considered the size too,
 /// // more complex types need to implement the `SizedValue` trait.
-/// let (value, newly_inserted) = map.find_mut_or_insert_with(0x1000, settings, || Ok(4)).unwrap();
+/// let (value, newly_inserted) = map.find_mut_or_insert_with(0x1000, settings, || Ok(4), |v| v.size_f()).unwrap();
 /// assert_eq!(value, &4);
 /// assert_eq!(newly_inserted, true);
 ///
 /// // This does not insert the key 0x1001 because it overlaps with the range
 /// // of the previous key.
-/// let (value, newly_inserted) = map.find_mut_or_insert_with(0x1001, settings, || Ok(4)).unwrap();
+/// let (value, newly_inserted) = map.find_mut_or_insert_with(0x1001, settings, || Ok(4), |v| v.size_f()).unwrap();
 /// assert_eq!(value, &4);
 /// assert_eq!(newly_inserted, false);
 ///
 /// assert_eq!(map.len(), 1);
 ///
 /// assert_eq!(
-///     map.find(&0x1000, settings),
+///     map.find(&0x1000, settings, |v| v.size_f()),
 ///     Ok(Some((&0x1000, &4))),
 /// );
 ///
 /// // Ranged lookups work.
 /// assert_eq!(
-///     map.find(&0x1002, settings),
+///     map.find(&0x1002, settings, |v| v.size_f()),
 ///     Ok(Some((&0x1000, &4))),
 /// );
 /// // We can also do exact key lookups if wanted.
 /// assert_eq!(
-///     map.find(&0x1002, FindSettings::new(false)),
+///     map.find(&0x1002, FindSettings::new(false), |v| v.size_f()),
 ///     Ok(None),
 /// );
 ///
 /// // This is outside the range of the only key.
 /// assert_eq!(
-///     map.find(&0x1004, settings),
+///     map.find(&0x1004, settings, |v| v.size_f()),
 ///     Ok(None),
 /// );
 ///
@@ -94,7 +94,7 @@ use crate::FindSettings;
 ///
 /// // The callback may return Err, which produces the function to return Err
 /// // too.
-/// let ret = map.find_mut_or_insert_with(0x2000, settings, || Err(()));
+/// let ret = map.find_mut_or_insert_with(0x2000, settings, || Err(()), |v| v.size_f());
 /// assert_eq!(
 ///     ret,
 ///     Err(()),
@@ -108,7 +108,8 @@ use crate::FindSettings;
 ///
 /// ```
 /// use addended_ordered_map::{
-///     fallible::{AddendedOrderedMapFallible, AddendableKeyFallible, SizedValueFallible},
+///     raw_impl::AddendedOrderedMapImpl,
+///     fallible::{AddendableKeyFallible, SizedValueFallible},
 ///     FindSettings,
 /// };
 ///
@@ -130,25 +131,25 @@ use crate::FindSettings;
 ///     }
 /// }
 ///
-/// let mut map: AddendedOrderedMapFallible<TestKey, TestValue, u32, Bad> = AddendedOrderedMapFallible::new();
+/// let mut map: AddendedOrderedMapImpl<TestKey, TestValue, u32, Bad> = AddendedOrderedMapImpl::new();
 ///
 /// let settings = FindSettings::new(true);
 ///
-/// map.find_mut_or_insert_with(TestKey(0x1000), settings, || Ok(TestValue("value1", 8)));
-/// map.find_mut_or_insert_with(TestKey(0x1007), settings, || Ok(TestValue("value1", 8)));
+/// map.find_mut_or_insert_with(TestKey(0x1000), settings, || Ok(TestValue("value1", 8)), |v| v.size_f());
+/// map.find_mut_or_insert_with(TestKey(0x1007), settings, || Ok(TestValue("value1", 8)), |v| v.size_f());
 ///
 /// assert_eq!(
-///     map.find(&TestKey(0x1000), settings),
+///     map.find(&TestKey(0x1000), settings, |v| v.size_f()),
 ///     Ok(Some((&TestKey(0x1000), &TestValue("value1", 8)))),
 /// );
 ///
 /// assert_eq!(
-///     map.find(&TestKey(0x1004), settings),
+///     map.find(&TestKey(0x1004), settings, |v| v.size_f()),
 ///     Ok(Some((&TestKey(0x1000), &TestValue("value1", 8)))),
 /// );
 ///
 /// assert_eq!(
-///     map.find(&TestKey(0x1004), FindSettings::new(false)),
+///     map.find(&TestKey(0x1004), FindSettings::new(false), |v| v.size_f()),
 ///     Ok(None),
 /// );
 /// ```
@@ -156,21 +157,19 @@ use crate::FindSettings;
 /// [`Ord`]: core::cmp::Ord
 /// [`AddendableKeyFallible`]: crate::fallible::AddendableKeyFallible
 /// [`SizedValueFallible`]: crate::fallible::SizedValueFallible
-pub struct AddendedOrderedMapFallible<K, V, SIZE, E>
+pub struct AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     inner: BTreeMap<K, V>,
     phantom: PhantomData<(SIZE, E)>,
 }
 
-impl<K, V, SIZE, E> AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
-    /// Creates a new `AddendedOrderedMapFallible`.
+    /// Creates a new `AddendedOrderedMapImpl`.
     pub fn new() -> Self {
         Self {
             inner: BTreeMap::new(),
@@ -189,10 +188,9 @@ where
     }
 }
 
-impl<K, V, SIZE, E> AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     /// Find a key/value pair within the range of the given key parameter.
     ///
@@ -209,14 +207,22 @@ where
     /// For a mutable variant, see [`find_mut`].
     ///
     /// [`FindSettings`]: crate::FindSettings
-    /// [`find_mut`]: AddendedOrderedMapFallible::find_mut
+    /// [`find_mut`]: AddendedOrderedMapImpl::find_mut
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
-    pub fn find(&self, key: &K, settings: FindSettings) -> Result<Option<(&K, &V)>, E> {
+    pub fn find<FT>(
+        &self,
+        key: &K,
+        settings: FindSettings,
+        transformer: FT,
+    ) -> Result<Option<(&K, &V)>, E>
+    where
+        FT: FnOnce(&V) -> Result<SIZE, E>,
+    {
         let mut range = self.inner.range(..=key);
 
         let ret = if let Some((other_key, v)) = range.next_back() {
             if other_key == key
-                || (settings.allow_addend && key < &other_key.add_size_f(&v.size_f()?)?)
+                || (settings.allow_addend && key < &other_key.add_size_f(&transformer(v)?)?)
             {
                 Some((other_key, v))
             } else {
@@ -245,8 +251,17 @@ where
     ///
     /// [`FindSettings`]: crate::FindSettings
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
-    pub fn find_key(&self, key: &K, settings: FindSettings) -> Result<Option<&K>, E> {
-        self.find(key, settings).map(|x| x.map(|y| y.0))
+    pub fn find_key<FT>(
+        &self,
+        key: &K,
+        settings: FindSettings,
+        transformer: FT,
+    ) -> Result<Option<&K>, E>
+    where
+        FT: FnOnce(&V) -> Result<SIZE, E>,
+    {
+        self.find(key, settings, transformer)
+            .map(|x| x.map(|y| y.0))
     }
 
     /// Find a value associated to the range of the given key parameter.
@@ -264,10 +279,19 @@ where
     /// For a mutable variant, see [`find_value_mut`].
     ///
     /// [`FindSettings`]: crate::FindSettings
-    /// [`find_value_mut`]: AddendedOrderedMapFallible::find_value_mut
+    /// [`find_value_mut`]: AddendedOrderedMapImpl::find_value_mut
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
-    pub fn find_value(&self, key: &K, settings: FindSettings) -> Result<Option<&V>, E> {
-        self.find(key, settings).map(|x| x.map(|y| y.1))
+    pub fn find_value<FT>(
+        &self,
+        key: &K,
+        settings: FindSettings,
+        transformer: FT,
+    ) -> Result<Option<&V>, E>
+    where
+        FT: FnOnce(&V) -> Result<SIZE, E>,
+    {
+        self.find(key, settings, transformer)
+            .map(|x| x.map(|y| y.1))
     }
 
     /// Find a mutable key/value pair within the range of the given key
@@ -285,14 +309,22 @@ where
     /// For a non-mutable variant, see [`find`].
     ///
     /// [`FindSettings`]: crate::FindSettings
-    /// [`find`]: AddendedOrderedMapFallible::find
+    /// [`find`]: AddendedOrderedMapImpl::find
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
-    pub fn find_mut(&mut self, key: &K, settings: FindSettings) -> Result<Option<(&K, &mut V)>, E> {
+    pub fn find_mut<FT>(
+        &mut self,
+        key: &K,
+        settings: FindSettings,
+        transformer: FT,
+    ) -> Result<Option<(&K, &mut V)>, E>
+    where
+        FT: FnOnce(&V) -> Result<SIZE, E>,
+    {
         let mut range = self.inner.range_mut(..=key);
 
         let ret = if let Some((other_key, v)) = range.next_back() {
             if other_key == key
-                || (settings.allow_addend && key < &other_key.add_size_f(&v.size_f()?)?)
+                || (settings.allow_addend && key < &other_key.add_size_f(&transformer(v)?)?)
             {
                 Some((other_key, v))
             } else {
@@ -320,10 +352,19 @@ where
     /// For a non-mutable variant, see [`find_value`].
     ///
     /// [`FindSettings`]: crate::FindSettings
-    /// [`find_value`]: AddendedOrderedMapFallible::find_value
+    /// [`find_value`]: AddendedOrderedMapImpl::find_value
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
-    pub fn find_value_mut(&mut self, key: &K, settings: FindSettings) -> Result<Option<&mut V>, E> {
-        self.find_mut(key, settings).map(|x| x.map(|y| y.1))
+    pub fn find_value_mut<FT>(
+        &mut self,
+        key: &K,
+        settings: FindSettings,
+        transformer: FT,
+    ) -> Result<Option<&mut V>, E>
+    where
+        FT: FnOnce(&V) -> Result<SIZE, E>,
+    {
+        self.find_mut(key, settings, transformer)
+            .map(|x| x.map(|y| y.1))
     }
 
     /// Lookups for the key that is at the left, or less (or equal) than, the
@@ -339,14 +380,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<u32, Option<u32>, u32, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None));
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)));
-    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)));
+    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)), |v| v.size_f());
     ///
     /// // The exact key does exist, so the inclusive range returns the key itself.
     /// assert_eq!(
@@ -366,7 +407,7 @@ where
     /// );
     /// ```
     ///
-    /// [`find_left_of_mut`]: AddendedOrderedMapFallible::find_left_of_mut
+    /// [`find_left_of_mut`]: AddendedOrderedMapImpl::find_left_of_mut
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
     pub fn find_left_of(&self, key: &K, inclusive: bool) -> Option<(&K, &V)> {
         let start = Bound::Unbounded;
@@ -392,14 +433,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<u32, Option<u32>, u32, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None));
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)));
-    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)));
+    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)), |v| v.size_f());
     ///
     /// // The exact key does exist, so the inclusive range returns the key itself.
     /// assert_eq!(
@@ -419,7 +460,7 @@ where
     /// );
     /// ```
     ///
-    /// [`find_right_of_mut`]: AddendedOrderedMapFallible::find_right_of_mut
+    /// [`find_right_of_mut`]: AddendedOrderedMapImpl::find_right_of_mut
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
     pub fn find_right_of(&self, key: &K, inclusive: bool) -> Option<(&K, &V)> {
         let start = if inclusive {
@@ -445,14 +486,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<u32, Option<u32>, u32, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None));
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)));
-    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)));
+    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)), |v| v.size_f());
     ///
     /// // The exact key does exist, so the inclusive range returns the key itself.
     /// assert_eq!(
@@ -472,7 +513,7 @@ where
     /// );
     /// ```
     ///
-    /// [`find_left_of`]: AddendedOrderedMapFallible::find_left_of
+    /// [`find_left_of`]: AddendedOrderedMapImpl::find_left_of
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
     pub fn find_left_of_mut(&mut self, key: &K, inclusive: bool) -> Option<(&K, &mut V)> {
         let start = Bound::Unbounded;
@@ -498,14 +539,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<u32, Option<u32>, u32, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None));
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)));
-    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)));
+    /// map.find_mut_or_insert_with(0x100C, settings, || Ok(None), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(Some(4)), |v| v.size_f());
+    /// map.find_mut_or_insert_with(0x1004, settings, || Ok(Some(4)), |v| v.size_f());
     ///
     /// // The exact key does exist, so the inclusive range returns the key itself.
     /// assert_eq!(
@@ -525,7 +566,7 @@ where
     /// );
     /// ```
     ///
-    /// [`find_right_of`]: AddendedOrderedMapFallible::find_right_of
+    /// [`find_right_of`]: AddendedOrderedMapImpl::find_right_of
     #[must_use = "This is a lookup function, there are no side-effects on the mapping."]
     pub fn find_right_of_mut(&mut self, key: &K, inclusive: bool) -> Option<(&K, &mut V)> {
         let start = if inclusive {
@@ -540,21 +581,22 @@ where
 }
 
 #[cfg(not(feature = "nightly"))]
-fn add_impl<'slf, K, V, SIZE, E, F>(
-    mut slf: &'slf mut AddendedOrderedMapFallible<K, V, SIZE, E>,
+fn add_impl<'slf, K, V, SIZE, E, F, FT>(
+    mut slf: &'slf mut AddendedOrderedMapImpl<K, V, SIZE, E>,
     key: K,
     settings: FindSettings,
     default: F,
+    transformer: FT,
 ) -> Result<(&'slf mut V, bool), E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
     F: FnOnce() -> Result<V, E>,
+    FT: FnOnce(&V) -> Result<SIZE, E>,
 {
     // TODO: get rid of the polonius stuff when the new borrow checker has been released.
 
     polonius!(|slf| -> Result<(&'polonius mut V, bool), E> {
-        let ret = match slf.find_mut(&key, settings) {
+        let ret = match slf.find_mut(&key, settings, transformer) {
             Ok(r) => r,
             Err(e) => {
                 polonius_return!(Err(e))
@@ -574,15 +616,16 @@ where
 
 #[cfg(feature = "nightly")]
 fn add_impl<K, V, SIZE, E, F>(
-    slf: &mut AddendedOrderedMapFallible<K, V, SIZE, E>,
+    slf: &mut AddendedOrderedMapImpl<K, V, SIZE, E>,
     key: K,
     settings: FindSettings,
     default: F,
+    transformer: FT,
 ) -> Result<(&mut V, bool), E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
     F: FnOnce() -> Result<V, E>,
+    FT: FnOnce(&V) -> Result<SIZE, E>,
 {
     let mut cursor = slf.inner.upper_bound_mut(Bound::Included(&key));
 
@@ -592,7 +635,7 @@ where
         } else if !settings.allow_addend {
             true
         } else {
-            key >= other_key.add_size(&v.size()?)?
+            key >= other_key.add_size(&transformer(v)?)?
         }
     } else {
         true
@@ -627,10 +670,9 @@ fn map_lifetime_kv<'old, 'new, K, V>((k, v): (&'old K, &'old mut V)) -> (&'new K
     unsafe { (&*ptr_k, &mut *ptr_v) }
 }
 
-impl<K, V, SIZE, E> AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     /// Either find the given key or insert a value associated to the key.
     ///
@@ -648,52 +690,53 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<u32, u32, u32, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<u32, u32, u32, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// let (v, newly_inserted) = map.find_mut_or_insert_with(0x1000, settings, || Ok(8)).unwrap();
+    /// let (v, newly_inserted) = map.find_mut_or_insert_with(0x1000, settings, || Ok(8), |v| v.size_f()).unwrap();
     ///
     /// assert_eq!(v, &8);
     /// assert_eq!(newly_inserted, true);
     ///
-    /// let (v, newly_inserted) = map.find_mut_or_insert_with(0x1004, settings, || Ok(4)).unwrap();
+    /// let (v, newly_inserted) = map.find_mut_or_insert_with(0x1004, settings, || Ok(4), |v| v.size_f()).unwrap();
     ///
     /// // The key already existed (in the [0x1000, 0x1008) range), so the same
     /// // old value was returned.
     /// assert_eq!(v, &8);
     /// assert_eq!(newly_inserted, false);
     /// ```
-    pub fn find_mut_or_insert_with<F>(
+    pub fn find_mut_or_insert_with<F, FT>(
         &mut self,
         key: K,
         settings: FindSettings,
         default: F,
+        transformer: FT,
     ) -> Result<(&mut V, bool), E>
     where
         F: FnOnce() -> Result<V, E>,
+        FT: FnOnce(&V) -> Result<SIZE, E>,
     {
-        add_impl(self, key, settings, default)
+        add_impl(self, key, settings, default, transformer)
     }
 }
 
-impl<K, V, SIZE, E> AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     /// Checks if a key is contained on the mapping, ignoring ranges.
     ///
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<_, _, _, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<_, _, _, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(4));
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(4), |v| v.size_f());
     ///
     /// assert_eq!(
     ///     map.contains_key_exact(&0x1000),
@@ -715,12 +758,12 @@ where
     /// # Examples
     ///
     /// ```
-    /// use addended_ordered_map::{fallible::AddendedOrderedMapFallible, FindSettings};
+    /// use addended_ordered_map::{fallible::SizedValueFallible, raw_impl::AddendedOrderedMapImpl, FindSettings};
     ///
-    /// let mut map: AddendedOrderedMapFallible<_, _, _, ()> = AddendedOrderedMapFallible::new();
+    /// let mut map: AddendedOrderedMapImpl<_, _, _, ()> = AddendedOrderedMapImpl::new();
     /// let settings = FindSettings::new(true);
     ///
-    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(4));
+    /// map.find_mut_or_insert_with(0x1000, settings, || Ok(4), |v| v.size_f());
     ///
     /// // This key is within the range of the 0x1000 key, but returns None.
     /// assert_eq!(
@@ -753,10 +796,9 @@ where
     }
 }
 
-impl<K, V, SIZE, E> AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     /// Gets an iterator over the entries of the map, sorted by key.
     pub fn iter(&self) -> btree_map::Iter<'_, K, V> {
@@ -834,21 +876,21 @@ where
     }
 }
 
-impl<K, V, SIZE, E> fmt::Debug for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> fmt::Debug for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: fmt::Debug + Ord + AddendableKeyFallible<SIZE, E>,
-    V: fmt::Debug + SizedValueFallible<SIZE, E>,
+    V: fmt::Debug,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Manually implement Debug to hide the `inner` indirection
-        write!(f, "AddendedOrderedMapFallible {:?}", self.inner)
+        write!(f, "AddendedOrderedMapImpl {:?}", self.inner)
     }
 }
 
-impl<K, V, SIZE, E> Clone for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> Clone for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Clone + Ord + AddendableKeyFallible<SIZE, E>,
-    V: Clone + SizedValueFallible<SIZE, E>,
+    V: Clone,
 {
     fn clone(&self) -> Self {
         Self {
@@ -858,10 +900,10 @@ where
     }
 }
 
-impl<K, V, SIZE, E> core::hash::Hash for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> core::hash::Hash for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: core::hash::Hash + Ord + AddendableKeyFallible<SIZE, E>,
-    V: core::hash::Hash + SizedValueFallible<SIZE, E>,
+    V: core::hash::Hash,
 {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         self.inner.hash(state);
@@ -869,27 +911,27 @@ where
     }
 }
 
-impl<K, V, SIZE, E> PartialEq for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> PartialEq for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: PartialEq + Ord + AddendableKeyFallible<SIZE, E>,
-    V: PartialEq + SizedValueFallible<SIZE, E>,
+    V: PartialEq,
 {
     fn eq(&self, other: &Self) -> bool {
         self.inner == other.inner && self.phantom == other.phantom
     }
 }
 
-impl<K, V, SIZE, E> Eq for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> Eq for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Eq + Ord + AddendableKeyFallible<SIZE, E>,
-    V: Eq + SizedValueFallible<SIZE, E>,
+    V: Eq,
 {
 }
 
-impl<K, V, SIZE, E> PartialOrd for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> PartialOrd for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: PartialOrd + Ord + AddendableKeyFallible<SIZE, E>,
-    V: PartialOrd + SizedValueFallible<SIZE, E>,
+    V: PartialOrd,
 {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         match self.inner.partial_cmp(&other.inner) {
@@ -900,10 +942,10 @@ where
     }
 }
 
-impl<K, V, SIZE, E> Ord for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> Ord for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: Ord + SizedValueFallible<SIZE, E>,
+    V: Ord,
 {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.inner
@@ -912,20 +954,18 @@ where
     }
 }
 
-impl<K, V, SIZE, E> Default for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> Default for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'a, K, V, SIZE, E> IntoIterator for &'a AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<'a, K, V, SIZE, E> IntoIterator for &'a AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     type Item = (&'a K, &'a V);
     type IntoIter = btree_map::Iter<'a, K, V>;
@@ -935,10 +975,9 @@ where
     }
 }
 
-impl<'a, K, V, SIZE, E> IntoIterator for &'a mut AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<'a, K, V, SIZE, E> IntoIterator for &'a mut AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     type Item = (&'a K, &'a mut V);
     type IntoIter = btree_map::IterMut<'a, K, V>;
@@ -948,10 +987,9 @@ where
     }
 }
 
-impl<K, V, SIZE, E> IntoIterator for AddendedOrderedMapFallible<K, V, SIZE, E>
+impl<K, V, SIZE, E> IntoIterator for AddendedOrderedMapImpl<K, V, SIZE, E>
 where
     K: Ord + AddendableKeyFallible<SIZE, E>,
-    V: SizedValueFallible<SIZE, E>,
 {
     type Item = (K, V);
     type IntoIter = btree_map::IntoIter<K, V>;
@@ -965,50 +1003,117 @@ where
 mod tests {
     use core::convert::Infallible;
 
+    use alloc::vec;
+
+    use crate::{fallible::SizedValueFallible, SizedValue};
+
     use super::*;
 
     #[test]
     fn check_bounds() {
-        let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, Infallible> =
-            AddendedOrderedMapFallible::new();
+        let inner_data = vec![
+            None,    // 0
+            Some(4), // 1
+            Some(4), // 2
+        ];
 
-        map.find_mut_or_insert_with(0x100C, FindSettings::new(true), || Ok(None))
+        {
+            let mut map: AddendedOrderedMapImpl<u32, usize, u32, ()> =
+                AddendedOrderedMapImpl::new();
+
+            map.find_mut_or_insert_with(
+                0x100C,
+                FindSettings::new(true),
+                || Ok(0),
+                |v| inner_data.get(*v).map(|x| x.size()).ok_or(()),
+            )
             .unwrap();
-        map.find_mut_or_insert_with(0x1000, FindSettings::new(true), || Ok(Some(4)))
+            map.find_mut_or_insert_with(
+                0x1000,
+                FindSettings::new(true),
+                || Ok(1),
+                |v| inner_data.get(*v).map(|x| x.size()).ok_or(()),
+            )
             .unwrap();
-        map.find_mut_or_insert_with(0x1004, FindSettings::new(true), || Ok(Some(4)))
+            map.find_mut_or_insert_with(
+                0x1004,
+                FindSettings::new(true),
+                || Ok(2),
+                |v| inner_data.get(*v).map(|x| x.size()).ok_or(()),
+            )
             .unwrap();
 
-        assert_eq!(
-            Ok(Some((&0x1000, &Some(4)))),
-            map.find(&0x1000, FindSettings::new(true)),
-        );
+            assert_eq!(
+                Ok(Some((&0x1000, &1))),
+                map.find(&0x1000, FindSettings::new(true), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
 
-        assert_eq!(
-            Ok(Some((&0x1000, &Some(4)))),
-            map.find(&0x1002, FindSettings::new(true)),
-        );
+            assert_eq!(
+                Ok(Some((&0x1000, &1))),
+                map.find(&0x1002, FindSettings::new(true), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
 
-        assert_eq!(Ok(None), map.find(&0x0F00, FindSettings::new(true)),);
+            assert_eq!(
+                Ok(None),
+                map.find(&0x0F00, FindSettings::new(true), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
 
-        assert_eq!(Ok(None), map.find(&0x2000, FindSettings::new(true)),);
+            assert_eq!(
+                Ok(None),
+                map.find(&0x2000, FindSettings::new(true), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
 
-        assert_eq!(Ok(None), map.find(&0x1002, FindSettings::new(false)),);
+            assert_eq!(
+                Ok(None),
+                map.find(&0x1002, FindSettings::new(false), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
 
-        assert_eq!(Ok(None), map.find(&0x1008, FindSettings::new(true)),);
+            assert_eq!(
+                Ok(None),
+                map.find(&0x1008, FindSettings::new(true), |v| inner_data
+                    .get(*v)
+                    .map(|x| x.size())
+                    .ok_or(())),
+            );
+        }
     }
 
     #[test]
     fn check_left_right() {
-        let mut map: AddendedOrderedMapFallible<u32, Option<u32>, u32, Infallible> =
-            AddendedOrderedMapFallible::new();
+        let mut map: AddendedOrderedMapImpl<u32, Option<u32>, u32, Infallible> =
+            AddendedOrderedMapImpl::new();
 
-        map.find_mut_or_insert_with(0x100C, FindSettings::new(true), || Ok(None))
+        map.find_mut_or_insert_with(0x100C, FindSettings::new(true), || Ok(None), |v| v.size_f())
             .unwrap();
-        map.find_mut_or_insert_with(0x1000, FindSettings::new(true), || Ok(Some(4)))
-            .unwrap();
-        map.find_mut_or_insert_with(0x1004, FindSettings::new(true), || Ok(Some(4)))
-            .unwrap();
+        map.find_mut_or_insert_with(
+            0x1000,
+            FindSettings::new(true),
+            || Ok(Some(4)),
+            |v| v.size_f(),
+        )
+        .unwrap();
+        map.find_mut_or_insert_with(
+            0x1004,
+            FindSettings::new(true),
+            || Ok(Some(4)),
+            |v| v.size_f(),
+        )
+        .unwrap();
 
         assert_eq!(Some((&0x1004, &Some(4))), map.find_left_of(&0x1004, true),);
         assert_eq!(Some((&0x1000, &Some(4))), map.find_left_of(&0x1004, false),);
@@ -1063,25 +1168,26 @@ mod tests {
             }
         }
 
-        let mut map = AddendedOrderedMapFallible::new();
+        let mut map: AddendedOrderedMapImpl<Small, Small, Small, Bad> =
+            AddendedOrderedMapImpl::new();
         let settings = FindSettings::new(true);
 
         let key = Small::new(50).unwrap();
 
-        let ret = map.find_mut_or_insert_with(key, settings, || Small::new(20));
+        let ret = map.find_mut_or_insert_with(key, settings, || Small::new(20), |v| v.size_f());
         assert_eq!(ret, Ok((&mut Small::new(20).unwrap(), true)),);
 
         let key = Small::new(50).unwrap();
         let key_plus_1 = Small::new(50 + 1).unwrap();
 
         // Not finding a value doesn't fail, it just returns Ok(None).
-        let ret = map.find(&Small::zero(), settings);
+        let ret = map.find(&Small::zero(), settings, |v| v.size_f());
         assert_eq!(ret, Ok(None),);
-        let ret = map.find(&Small::max(), settings);
+        let ret = map.find(&Small::max(), settings, |v| v.size_f());
         assert_eq!(ret, Ok(None),);
 
         // Should not fail to find
-        let ret = map.find_value_mut(&key, settings);
+        let ret = map.find_value_mut(&key, settings, |v| v.size_f());
         let val = ret.unwrap();
 
         // Set to a value that will overflow if added with its key.
@@ -1089,11 +1195,11 @@ mod tests {
         *val = Small::new(90).unwrap();
 
         // Fails to do ranged lookups
-        let ret = map.find(&key_plus_1, settings);
+        let ret = map.find(&key_plus_1, settings, |v| v.size_f());
         assert_eq!(ret, Err(Bad),);
 
         // The only way to retrieve this value now is by doing exact lookups
-        let ret = map.find(&key, settings);
+        let ret = map.find(&key, settings, |v| v.size_f());
         let big_value = Small::new(90).unwrap();
         assert_eq!(ret, Ok(Some((&key, &big_value))),);
     }

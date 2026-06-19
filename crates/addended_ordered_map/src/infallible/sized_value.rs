@@ -15,7 +15,7 @@ impl<T, S, E> SizedValueFallible<S, E> for T
 where
     T: SizedValue<S>,
 {
-    fn size(&self) -> Result<S, E> {
+    fn size_f(&self) -> Result<S, E> {
         Ok(SizedValue::size(self))
     }
 }

@@ -7,5 +7,5 @@ where
     Self: Sized,
 {
     /// Adds a given size value to a key, producing the key type.
-    fn add_size(&self, size: &SIZE) -> Result<Self, E>;
+    fn add_size_f(&self, size: &SIZE) -> Result<Self, E>;
 }

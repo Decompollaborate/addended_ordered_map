@@ -120,12 +120,12 @@ use crate::FindSettings;
 /// struct Bad;
 ///
 /// impl AddendableKeyFallible<u32, Bad> for TestKey {
-///     fn add_size(&self, size: &u32) -> Result<Self, Bad> {
+///     fn add_size_f(&self, size: &u32) -> Result<Self, Bad> {
 ///         Ok(Self(self.0 + *size))
 ///     }
 /// }
 /// impl SizedValueFallible<u32, Bad> for TestValue {
-///     fn size(&self) -> Result<u32, Bad> {
+///     fn size_f(&self) -> Result<u32, Bad> {
 ///         Ok(self.1)
 ///     }
 /// }
@@ -216,7 +216,7 @@ where
 
         let ret = if let Some((other_key, v)) = range.next_back() {
             if other_key == key
-                || (settings.allow_addend && key < &other_key.add_size(&v.size()?)?)
+                || (settings.allow_addend && key < &other_key.add_size_f(&v.size_f()?)?)
             {
                 Some((other_key, v))
             } else {
@@ -292,7 +292,7 @@ where
 
         let ret = if let Some((other_key, v)) = range.next_back() {
             if other_key == key
-                || (settings.allow_addend && key < &other_key.add_size(&v.size()?)?)
+                || (settings.allow_addend && key < &other_key.add_size_f(&v.size_f()?)?)
             {
                 Some((other_key, v))
             } else {
@@ -1050,7 +1050,7 @@ mod tests {
         }
 
         impl AddendableKeyFallible<Small, Bad> for Small {
-            fn add_size(&self, size: &Small) -> Result<Self, Bad> {
+            fn add_size_f(&self, size: &Small) -> Result<Self, Bad> {
                 // Fails on overflowing 100
                 let val = self.0.checked_add(size.0).ok_or(Bad)?;
                 Self::new(val)
@@ -1058,7 +1058,7 @@ mod tests {
         }
 
         impl SizedValueFallible<Small, Bad> for Small {
-            fn size(&self) -> Result<Small, Bad> {
+            fn size_f(&self) -> Result<Small, Bad> {
                 Self::new(self.0)
             }
         }
